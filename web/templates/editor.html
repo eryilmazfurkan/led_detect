@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>ROI Editör</title>
+    <style>
+        body { font-family: system-ui, sans-serif; background: #111; color: #eee; margin: 20px; }
+        .container { display: grid; grid-template-columns: 1fr 300px; gap: 20px; }
+        #canvas { max-width: 100%; border: 2px solid #0af; border-radius: 8px; background: #000; cursor: crosshair; }
+        .controls button { width: 100%; padding: 12px; margin-bottom: 10px; font-size: 16px; background-color: #0af; color: white; border: none; border-radius: 5px; cursor: pointer; }
+        .controls button:hover { background-color: #08d; }
+        a { color: #0af; }
+    </style>
+</head>
+<body>
+    <h1>ROI Editör</h1>
+    <p>Kameranın görüntüsü üzerinde ROI (İlgi Alanı) kutularını sürükleyip boyutlandırın veya yeni kutular ekleyin.</p>
+    <div class="container">
+        <div>
+            <canvas id="canvas" width="1280" height="720"></canvas>
+        </div>
+        <div class="controls">
+            <button id="btnSave">Değişiklikleri Kaydet</button>
+            <button id="btnAdd">Yeni ROI Ekle</button>
+            <button id="btnClear">Tümünü Temizle</button>
+            <hr style="border-color: #333; margin: 20px 0;">
+            <a href="/">← Test Panosuna Dön</a>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const img = new Image();
+        let boxes = []; // {name, x, y, w, h} formatında
+        let scaleRatio = 1, offsetX = 0, offsetY = 0;
+
+        function updateStream() {
+            img.src = '/camera_feed?timestamp=' + Date.now();
+        }
+
+        img.onload = function() {
+            // Görüntüyü kanvasa sığdır
+            scaleRatio = Math.min(canvas.width / img.width, canvas.height / img.height);
+            const w = img.width * scaleRatio;
+            const h = img.height * scaleRatio;
+            offsetX = (canvas.width - w) / 2;
+            offsetY = (canvas.height - h) / 2;
+            draw();
+        };
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, offsetX, offsetY, img.width * scaleRatio, img.height * scaleRatio);
+            
+            ctx.strokeStyle = 'yellow';
+            ctx.fillStyle = 'yellow';
+            ctx.lineWidth = 2;
+            ctx.font = '14px monospace';
+
+            boxes.forEach(b => {
+                const bx = offsetX + b.x * scaleRatio;
+                const by = offsetY + b.y * scaleRatio;
+                const bw = b.w * scaleRatio;
+                const bh = b.h * scaleRatio;
+                ctx.strokeRect(bx, by, bw, bh);
+                ctx.fillText(b.name, bx, by - 5);
+            });
+        }
+        
+        // --- API Fonksiyonları ---
+        async function loadROIs() {
+            const response = await fetch('/api/rois');
+            const data = await response.json();
+            if (data.ok) {
+                boxes = data.rois;
+                draw();
+            }
+        }
+        
+        async function saveROIs() {
+            const payload = { rois: boxes };
+            const response = await fetch('/api/rois', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await response.json();
+            if (data.ok) {
+                alert(`${data.count} adet ROI kaydedildi.`);
+            } else {
+                alert(`Hata: ${data.msg}`);
+            }
+        }
+
+        // --- Buton Eventleri ---
+        document.getElementById('btnSave').onclick = saveROIs;
+        document.getElementById('btnClear').onclick = () => {
+            if (confirm("Tüm ROI tanımlamalarını silmek istediğinizden emin misiniz?")) {
+                boxes = [];
+                draw();
+            }
+        };
+        document.getElementById('btnAdd').onclick = () => {
+            const name = prompt("Yeni ROI için bir isim girin:", `ROI_${boxes.length + 1}`);
+            if (name) {
+                // Kanvas koordinatlarını görüntü koordinatlarına çevirerek ekle
+                const newBox = {
+                    name: name,
+                    x: Math.round((canvas.width / 2 - offsetX) / scaleRatio),
+                    y: Math.round((canvas.height / 2 - offsetY) / scaleRatio),
+                    w: 50,
+                    h: 50
+                };
+                boxes.push(newBox);
+                draw();
+            }
+        };
+        
+        // Başlangıç
+        setInterval(updateStream, 200);
+        loadROIs();
+    </script>
+</body>
+</html>
